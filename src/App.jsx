@@ -3,13 +3,6 @@ import './global.scss';
 import './App.scss';
 import Intro from "./components/jsx_files/intro";
 import CustomCursor from './components/jsx_files/CustomCursor';
-import Experience from './components/jsx_files/Experience';
-import Skills from './components/jsx_files/Skills';
-import Projects from './components/jsx_files/Projects';
-import Education from './components/jsx_files/Education';
-import Testimonials from './components/jsx_files/Testimonials';
-import Blogs from './components/jsx_files/Blogs';
-import Contact from './components/jsx_files/Contact';
 import { 
   FiGithub, 
   FiLinkedin,
@@ -19,11 +12,17 @@ import {
 } from 'react-icons/fi';
 
 import { motion } from 'framer-motion';
-import { SpeedInsights } from "@vercel/speed-insights/react";
 import ScrambleText from './components/jsx_files/ScrambleText';
 import { initPostHog, trackSectionView } from './utils/posthog';
 
-// Code-split heavy interactive modules so initial landing payload is lightweight (<0.5s FCP)
+// Code-split below-the-fold sections & heavy interactive modules so initial landing payload is minimal
+const Experience = lazy(() => import('./components/jsx_files/Experience'));
+const Skills = lazy(() => import('./components/jsx_files/Skills'));
+const Projects = lazy(() => import('./components/jsx_files/Projects'));
+const Education = lazy(() => import('./components/jsx_files/Education'));
+const Testimonials = lazy(() => import('./components/jsx_files/Testimonials'));
+const Blogs = lazy(() => import('./components/jsx_files/Blogs'));
+const Contact = lazy(() => import('./components/jsx_files/Contact'));
 const AgenticPlaygroundPage = lazy(() => import('./components/jsx_files/AgenticPlaygroundPage'));
 const CommandPalette = lazy(() => import('./components/jsx_files/CommandPalette'));
 
@@ -137,7 +136,6 @@ function App() {
           <CommandPalette />
           <AgenticPlaygroundPage onBack={navigateToHome} />
         </Suspense>
-        <SpeedInsights />
       </div>
     );
   }
@@ -148,7 +146,6 @@ function App() {
       <Suspense fallback={null}>
         <CommandPalette />
       </Suspense>
-      <SpeedInsights />
 
       {/* Modern Sticky Navbar */}
       <nav className="modern-navbar">
@@ -271,96 +268,98 @@ function App() {
           </motion.div>
         </section>
 
-        <section id="experience" className="page-section">
-          <motion.div 
-            className="section-container"
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.2 }}
-            variants={sectionVariants}
-          >
-            <ScrambleText as="h2" text="Experience" className="section-title" />
-            <Experience />
-          </motion.div>
-        </section>
+        <Suspense fallback={null}>
+          <section id="experience" className="page-section">
+            <motion.div 
+              className="section-container"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.2 }}
+              variants={sectionVariants}
+            >
+              <ScrambleText as="h2" text="Experience" className="section-title" />
+              <Experience />
+            </motion.div>
+          </section>
 
-        <section id="skills" className="page-section">
-          <motion.div 
-            className="section-container"
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.2 }}
-            variants={sectionVariants}
-          >
-            <ScrambleText as="h2" text="Skills" className="section-title" />
-            <Skills />
-          </motion.div>
-        </section>
+          <section id="skills" className="page-section">
+            <motion.div 
+              className="section-container"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.2 }}
+              variants={sectionVariants}
+            >
+              <ScrambleText as="h2" text="Skills" className="section-title" />
+              <Skills />
+            </motion.div>
+          </section>
 
-        <section id="projects" className="page-section">
-          <motion.div 
-            className="section-container"
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.1 }}
-            variants={sectionVariants}
-          >
-            <ScrambleText as="h2" text="Projects" className="section-title" />
-            <Projects />
-          </motion.div>
-        </section>
+          <section id="projects" className="page-section">
+            <motion.div 
+              className="section-container"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.1 }}
+              variants={sectionVariants}
+            >
+              <ScrambleText as="h2" text="Projects" className="section-title" />
+              <Projects />
+            </motion.div>
+          </section>
 
-        <section id="education" className="page-section">
-          <motion.div 
-            className="section-container"
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.1 }}
-            variants={sectionVariants}
-          >
-            <ScrambleText as="h2" text="Education" className="section-title" />
-            <Education />
-          </motion.div>
-        </section>
+          <section id="education" className="page-section">
+            <motion.div 
+              className="section-container"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.1 }}
+              variants={sectionVariants}
+            >
+              <ScrambleText as="h2" text="Education" className="section-title" />
+              <Education />
+            </motion.div>
+          </section>
 
-        <section id="testimonials" className="page-section">
-          <motion.div 
-            className="section-container"
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.1 }}
-            variants={sectionVariants}
-          >
-            <ScrambleText as="h2" text="Testimonials" className="section-title" />
-            <Testimonials />
-          </motion.div>
-        </section>
+          <section id="testimonials" className="page-section">
+            <motion.div 
+              className="section-container"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.1 }}
+              variants={sectionVariants}
+            >
+              <ScrambleText as="h2" text="Testimonials" className="section-title" />
+              <Testimonials />
+            </motion.div>
+          </section>
 
-        <section id="blogs" className="page-section">
-          <motion.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.1 }}
-            variants={sectionVariants}
-            className="section-container"
-          >
-            <ScrambleText as="h2" text="Blogs" className="section-title" />
-            <Blogs />
-          </motion.div>
-        </section>
+          <section id="blogs" className="page-section">
+            <motion.div
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.1 }}
+              variants={sectionVariants}
+              className="section-container"
+            >
+              <ScrambleText as="h2" text="Blogs" className="section-title" />
+              <Blogs />
+            </motion.div>
+          </section>
 
-        <section id="contact" className="page-section">
-          <motion.div 
-            className="section-container"
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.1 }}
-            variants={sectionVariants}
-          >
-            <ScrambleText as="h2" text="Contact" className="section-title" />
-            <Contact />
-          </motion.div>
-        </section>
+          <section id="contact" className="page-section">
+            <motion.div 
+              className="section-container"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.1 }}
+              variants={sectionVariants}
+            >
+              <ScrambleText as="h2" text="Contact" className="section-title" />
+              <Contact />
+            </motion.div>
+          </section>
+        </Suspense>
       </main>
 
       {/* Floating Socials Pill */}
