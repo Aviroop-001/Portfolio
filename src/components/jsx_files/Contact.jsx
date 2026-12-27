@@ -4,8 +4,10 @@ import { Box } from "@chakra-ui/react";
 import { 
   IoMailOutline, 
   IoCheckmarkOutline, 
-  IoPaperPlaneOutline
+  IoPaperPlaneOutline,
+  IoCalendarOutline
 } from "react-icons/io5";
+import { trackCustomEvent } from "../../utils/posthog";
 
 export default function Contact() {
   const [copySuccess, setCopySuccess] = useState(false);
@@ -82,6 +84,23 @@ export default function Contact() {
             </div>
             {copySuccess && <span className="copy-badge"><IoCheckmarkOutline /> Copied</span>}
           </div>
+
+          <a
+            href="https://calendly.com/aviroopbanerjee/poc-meeting"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="email-box"
+            style={{ textDecoration: 'none', marginTop: '12px' }}
+            onClick={() => trackCustomEvent('book_chat_clicked', { location: 'contact' })}
+          >
+            <div className="email-icon">
+              <IoCalendarOutline />
+            </div>
+            <div className="email-text">
+              <span className="label">Prefer a quick sync?</span>
+              <span className="address">Book a 15-min Intro Call ↗</span>
+            </div>
+          </a>
         </div>
 
         {/* Right Column: Form */}

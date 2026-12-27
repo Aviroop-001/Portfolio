@@ -90,6 +90,17 @@ export default function Experience() {
                     <FiArrowRight className="bullet-icon"/> 
                     <div className="bullet-content-wrap">
                       <span>{desc}</span>
+                      {desc.includes('auth-platform') && (
+                        <div className="inline-playground-wrapper">
+                          <button 
+                            className="inline-playground-link-btn"
+                            onClick={(e) => handleOpenPlayground(e, 'auth')}
+                          >
+                            <FiZap className="btn-zap-icon" />
+                            <span>⚡ Open Interactive Auth Performance &amp; Outage Simulator ↗</span>
+                          </button>
+                        </div>
+                      )}
                       {desc.includes('LangGraph') && (
                         <div className="inline-playground-wrapper">
                           <button 

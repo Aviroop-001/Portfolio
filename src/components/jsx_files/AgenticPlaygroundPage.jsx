@@ -1,17 +1,23 @@
-import React, { useState, useEffect } from 'react';
-import { FiArrowLeft, FiGithub, FiDatabase, FiCpu } from 'react-icons/fi';
-import AgenticSystemVisualizer from './AgenticSystemVisualizer';
-import DuckDBETLVisualizer from './DuckDBETLVisualizer';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { FiArrowLeft, FiGithub, FiDatabase, FiCpu, FiShield } from 'react-icons/fi';
+import { trackCustomEvent } from '../../utils/posthog';
 import '../styling_files/agenticPlayground.scss';
+
+const AuthOverhaulVisualizer = lazy(() => import('./AuthOverhaulVisualizer'));
+const AgenticSystemVisualizer = lazy(() => import('./AgenticSystemVisualizer'));
+const DuckDBETLVisualizer = lazy(() => import('./DuckDBETLVisualizer'));
 
 export default function AgenticPlaygroundPage({ onBack }) {
   const [activeScenario, setActiveScenario] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('scenario') === 'duckdb' ? 'duckdb' : 'langgraph';
+    const s = params.get('scenario');
+    if (s === 'duckdb' || s === 'langgraph' || s === 'auth') return s;
+    return 'auth';
   });
 
   useEffect(() => {
     window.scrollTo(0, 0);
+    trackCustomEvent('playground_viewed', { scenario: activeScenario });
   }, [activeScenario]);
 
   const handleBack = () => {
@@ -39,6 +45,13 @@ export default function AgenticPlaygroundPage({ onBack }) {
 
         {/* Scenario Switcher Pills */}
         <div className="scenario-switcher-pills">
+          <button 
+            className={`scenario-pill-btn ${activeScenario === 'auth' ? 'active' : ''}`}
+            onClick={() => handleSwitchScenario('auth')}
+          >
+            <FiShield className="pill-icon" />
+            <span>CommerceIQ • Auth Overhaul (2.4ms JWT)</span>
+          </button>
           <button 
             className={`scenario-pill-btn ${activeScenario === 'langgraph' ? 'active' : ''}`}
             onClick={() => handleSwitchScenario('langgraph')}
@@ -68,11 +81,11 @@ export default function AgenticPlaygroundPage({ onBack }) {
 
       {/* Visualizer Body */}
       <div className="playground-body">
-        {activeScenario === 'langgraph' ? (
-          <AgenticSystemVisualizer />
-        ) : (
-          <DuckDBETLVisualizer />
-        )}
+        <Suspense fallback={null}>
+          {activeScenario === 'auth' && <AuthOverhaulVisualizer />}
+          {activeScenario === 'langgraph' && <AgenticSystemVisualizer />}
+          {activeScenario === 'duckdb' && <DuckDBETLVisualizer />}
+        </Suspense>
       </div>
     </div>
   );

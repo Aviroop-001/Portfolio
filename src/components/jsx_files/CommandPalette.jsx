@@ -3,7 +3,7 @@ import './CommandPalette.scss';
 import { 
   FiHome, FiUser, FiBriefcase, FiCpu, FiFolder, FiBook, 
   FiMessageSquare, FiGithub, FiLinkedin, FiDownload, FiSearch,
-  FiZap
+  FiZap, FiExternalLink
 } from 'react-icons/fi';
 import { projectsData, timelineData, educationData } from './Data';
 
@@ -32,7 +32,9 @@ export default function CommandPalette() {
     { id: 'nav-contact', label: 'Go to Contact', category: 'Navigation', icon: <FiMessageSquare />, type: 'scroll', target: 'contact' },
     { id: 'link-github', label: 'Open GitHub Profile', category: 'Social Links', icon: <FiGithub />, type: 'link', url: 'https://github.com/Aviroop-001' },
     { id: 'link-linkedin', label: 'Open LinkedIn Profile', category: 'Social Links', icon: <FiLinkedin />, type: 'link', url: 'https://www.linkedin.com/in/aviroop-banerjee-0775a621b/' },
-    { id: 'link-resume', label: 'Open Résumé (PDF)', category: 'Documents', icon: <FiDownload />, type: 'link', url: '/resume.pdf' }
+    { id: 'link-resume', label: 'Open Résumé (PDF)', category: 'Documents', icon: <FiDownload />, type: 'link', url: '/resume.pdf' },
+    { id: 'link-book-chat', label: 'Book 15-min Chat (Calendly)', category: 'Documents', icon: <FiExternalLink />, type: 'link', url: 'https://calendly.com/aviroopbanerjee/poc-meeting' },
+    { id: 'link-auth-sim', label: 'Open Auth Overhaul Simulator (2.4ms JWT)', category: 'Documents', icon: <FiZap />, type: 'link', url: '/playground?scenario=auth' }
   ];
 
   // About Me Section Content
