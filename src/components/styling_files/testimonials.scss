@@ -1,7 +1,6 @@
 @import "../../global.scss";
 
-// Import a cursive font for the signature
-@import url('https://fonts.googleapis.css2?family=Caveat:wght@600&display=swap');
+// Caveat font loaded non-blocking via public/index.html
 
 .testimonials-showcase-container {
   width: 100%;
