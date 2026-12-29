@@ -1,445 +1,542 @@
-import React, { useState, useEffect } from 'react';
-import '../styling_files/agenticVisualizer.scss';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  IoShieldCheckmarkOutline,
-  IoKeyOutline,
-  IoLayersOutline,
-  IoPulseOutline,
-  IoCloudOfflineOutline,
-  IoCheckmarkCircle
-} from 'react-icons/io5';
-import {
-  FiPlay,
-  FiPause,
-  FiRotateCcw,
-  FiChevronRight,
-  FiChevronLeft,
-  FiAlertTriangle,
-  FiExternalLink
-} from 'react-icons/fi';
+import React, { useState, useEffect, useRef } from 'react';
+import '../styling_files/authVisualizer.scss';
+import { FiPlay, FiPause, FiChevronLeft, FiChevronRight, FiExternalLink } from 'react-icons/fi';
 
-const authStepsData = [
+const STAGES = [
   {
-    id: 'jwt_verify',
-    step: '01',
-    name: 'Local JWKS Verify',
-    desc: 'Verifies RS256 signed JWTs & packed claims (sub, org_id, roles) in CPU memory via 24h cached JWKS—cutting session-check p50 from 224 ms to 2.4 ms.',
-    icon: <IoKeyOutline />,
-    graphic: {
-      type: 'code',
-      title: 'authenticateJWT.ts (2.4 ms p50)',
-      code: `// Zero network hops: verify signed claims locally in memory
-const token = req.headers.authorization?.split(' ')[1];
-
-jwt.verify(token, getCachedJWKSKey, {
-  algorithms: ['RS256'],
-  issuer: 'https://auth.commerceiq.ai',
-}, (err, claims) => {
-  if (err) return res.status(401).json({ code: 'INVALID_TOKEN' });
-  req.user = { userId: claims.sub, orgId: claims.org_id, roles: claims.roles };
-  return next(); // 224 ms ➔ 2.4 ms (93× faster)
-});`
-    }
+    id: 'legacy',
+    timeLabel: 'Before Overhaul',
+    counter: '1/4',
+    headline: 'Synchronous Opaque RPC',
+    alertText: 'p50: 224 ms',
+    alertLevel: 'warn',
+    serviceLabel: 'legacy auth-service',
+    spawnRateMs: 360,
+    slotHoldMs: 1700,
+    maxSlotsUsed: 5,
+    queueDepth: 2,
+    useIdpForSession: true,
+    useIdpForMembers: true,
+    idpStatus: 'BUSY (1M+ calls/day)',
+    idpColor: '#f59e0b',
+    pgStatus: 'user_ids only (no profile cache)',
+    pgHighlightRows: [2, 6],
+    breakdownTitle: 'Node.js Event Cycle Time — Session Check (224 ms p50)',
+    breakdownTotal: '224.0 ms total (99.8% blocked on I/O)',
+    breakdownGood: false,
+    segments: [
+      { label: 'JWT/Header Parse: 0.4 ms', pct: 2, color: '#818cf8' },
+      { label: 'Blocked waiting on Remote IdP /introspect: 223.4 ms', pct: 97, color: '#f59e0b' },
+      { label: 'Route Handler: 0.2 ms', pct: 1, color: '#34d399' }
+    ],
+    caption:
+      'Every incoming API request carries an opaque token. Node parses the header in 0.4 ms, then stalls for 224 ms waiting on a synchronous HTTPS round-trip to the external Identity Provider.'
   },
   {
-    id: 'zero_fanout',
-    step: '02',
-    name: 'Zero N+1 Fan-Out',
-    desc: 'Replaced 150 sequential IdP HTTP calls per workspace load with a single indexed PostgreSQL query synced asynchronously via Kafka.',
-    icon: <IoLayersOutline />,
-    graphic: {
-      type: 'reasoning',
-      title: 'User-Details Read Path Benchmark',
-      metrics: [
-        { label: 'Legacy N+1 Pattern', val: '150 Sync IdP HTTP Calls (19.1 s p95)' },
-        { label: 'New Read Path', val: '1 Indexed PG Query (0.62 s p95)' },
-        { label: 'Write Sync', val: 'Async Kafka Webhook Upsert' },
-        { label: 'Core API Speedup', val: '30% – 88% Faster End-to-End' }
-      ]
-    }
+    id: 'fanout',
+    timeLabel: 'Peak Tenant Login',
+    counter: '2/4',
+    headline: 'N+1 Member Fan-Out & 429 Storm',
+    alertText: '73K 429s • 19.1s p95',
+    alertLevel: 'crit',
+    serviceLabel: 'auth-service (congested)',
+    spawnRateMs: 180,
+    slotHoldMs: 2600,
+    maxSlotsUsed: 10,
+    queueDepth: 9,
+    useIdpForSession: true,
+    useIdpForMembers: true,
+    idpStatus: 'RATE LIMITED (HTTP 429)',
+    idpColor: '#ef4444',
+    pgStatus: 'Returns 150 IDs ➔ 150 IdP HTTP calls',
+    pgHighlightRows: [1, 2, 3, 4, 5, 6, 7],
+    breakdownTitle: 'Node.js Event Cycle Time — Workspace User Details (19,100 ms p95)',
+    breakdownTotal: '19.1 s total (150 sequential IdP hops)',
+    breakdownGood: false,
+    segments: [
+      { label: 'PG Lookup (150 IDs): 12 ms', pct: 2, color: '#818cf8' },
+      { label: '150× Sequential IdP Fan-Out + 429 Backoff: 19,080 ms', pct: 97, color: '#ef4444' },
+      { label: 'JSON Serialize: 8 ms', pct: 1, color: '#34d399' }
+    ],
+    caption:
+      'When a workspace loads 150 members, auth-service fires 150 sequential IdP HTTP requests. All 10 worker slots saturate, incoming requests back up in the WAITING queue, and p95 spikes to 19.1 s with 73K rate-limit errors.'
   },
   {
-    id: 'rate_limits',
-    step: '03',
-    name: '1M+ Calls Eliminated',
-    desc: 'Eliminating per-request introspection and member fan-out wiped out over 1,000,000 daily IdP API calls and dropped 429 rate-limit errors from 73K to 0.',
-    icon: <IoPulseOutline />,
-    graphic: {
-      type: 'eval',
-      title: 'Production IdP Load & Quota Verification',
-      tests: [
-        { name: 'Daily External IdP Calls', pass: true, detail: '1M+ Calls/Day Eliminated' },
-        { name: 'HTTP 429 Rate-Limit Errors', pass: true, detail: '73,000 ➔ 0 per 3 hrs' },
-        { name: 'Downstream Microservices', pass: true, detail: '30–88% Faster Core APIs' }
-      ]
-    }
+    id: 'outage',
+    timeLabel: 'IdP Degradation',
+    counter: '3/4',
+    headline: 'Upstream Blip Drops 100% of Sessions',
+    alertText: '100% LOGOUTS',
+    alertLevel: 'crit',
+    serviceLabel: 'auth-service (failing)',
+    spawnRateMs: 240,
+    slotHoldMs: 2200,
+    maxSlotsUsed: 10,
+    queueDepth: 11,
+    useIdpForSession: true,
+    useIdpForMembers: true,
+    idpStatus: 'OFFLINE (HTTP 500)',
+    idpColor: '#ef4444',
+    pgStatus: 'Stalled behind failing IdP check',
+    pgHighlightRows: [3, 5],
+    breakdownTitle: 'Node.js Event Cycle Time — Upstream IdP Outage',
+    breakdownTotal: '500 Error ➔ Client wipes session',
+    breakdownGood: false,
+    segments: [
+      { label: 'Waiting on Dead IdP Socket: 99%', pct: 99, color: '#ef4444' },
+      { label: 'Unhandled 500 ➔ /login: 1%', pct: 1, color: '#f59e0b' }
+    ],
+    caption:
+      'Because the legacy system cannot distinguish an invalid token from a transient IdP outage, unhandled 500s trigger frontend token-clearing interceptors—logging out 100% of active users.'
   },
   {
-    id: 'outage_shield',
-    step: '04',
-    name: 'Outage Resilience',
-    desc: 'Decoupled transient IdP outages from authorization failures using retryable HTTP 503s with jittered backoff—cutting outage-driven logouts from 100% to 0%.',
-    icon: <IoCloudOfflineOutline />,
-    graphic: {
-      type: 'code',
-      title: 'resilienceInterceptor.ts (0% Logouts)',
-      code: `// Treat IdP 503 as transient degradation, NEVER clear session tokens
-if (error.response?.status === 503 && !originalRequest._retry) {
-  originalRequest._retry = true;
-  const retryAfter = parseInt(error.response.headers['retry-after'] || '5', 10);
-  await sleep(retryAfter * 1000 + Math.random() * 500);
-  return apiClient(originalRequest); // 100% Logouts ➔ 0%
-}`
-    }
-  },
-  {
-    id: 'prod_rollout',
-    step: '05',
-    name: 'Zero-Drop Rollout',
-    desc: 'Auth-platform overhaul shipped across core microservices with full observability, surviving external IdP maintenance windows with zero user disruption.',
-    icon: <IoShieldCheckmarkOutline />,
-    graphic: {
-      type: 'pr',
-      title: 'CommerceIQ SDE II Auth Overhaul',
-      impact: '224 ms ➔ 2.4 ms p50  |  19.1 s ➔ 0.62 s p95  |  0% Outage Logouts',
-      status: 'PRODUCTION VERIFIED • 1M+ CALLS SAVED/DAY'
-    }
+    id: 'overhaul',
+    timeLabel: 'After Overhaul',
+    counter: '4/4',
+    headline: 'Signed JWT + PG Cache + 503 Resilience',
+    alertText: '2.4 ms p50 • 0% Logouts',
+    alertLevel: 'ok',
+    serviceLabel: 'SDE II auth-platform',
+    spawnRateMs: 240,
+    slotHoldMs: 220,
+    maxSlotsUsed: 2,
+    queueDepth: 0,
+    useIdpForSession: false,
+    useIdpForMembers: false,
+    idpStatus: 'IDLE (Async Webhooks Only)',
+    idpColor: '#10b981',
+    pgStatus: 'workspace_member_cache (0.62s p95)',
+    pgHighlightRows: [4],
+    breakdownTitle: 'Node.js Event Cycle Time — Signed JWT Verify (2.4 ms p50)',
+    breakdownTotal: '2.4 ms total (93× faster • 0 ms IdP wait)',
+    breakdownGood: true,
+    segments: [
+      { label: 'In-Memory RS256 JWKS Verify: 2.1 ms (CPU)', pct: 86, color: '#10b981' },
+      { label: 'Hydrate req.user Claims: 0.3 ms', pct: 14, color: '#38bdf8' }
+    ],
+    caption:
+      'User claims live inside signed JWTs verified in-memory via cached JWKS (2.4 ms p50, 1M+ IdP calls eliminated/day). Member details resolve in 1 indexed Postgres scan (0.62 s p95), and retryable 503s keep outage logouts at 0%.'
   }
 ];
 
-export default function AuthOverhaulVisualizer() {
-  const [currentStepIndex, setCurrentStepIndex] = useState(-1);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [simulateOutage, setSimulateOutage] = useState(false);
+const SLOT_Y_START = 68;
+const SLOT_STEP = 27;
 
+export default function AuthOverhaulVisualizer() {
+  const [stageIdx, setStageIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [particles, setParticles] = useState([]);
+  const [activeSlots, setActiveSlots] = useState([]);
+  const nextId = useRef(1);
+
+  const stage = STAGES[stageIdx];
+
+  // Auto-advance stages when playing
   useEffect(() => {
     if (!isPlaying) return;
+    const t = setTimeout(() => {
+      setStageIdx((prev) => (prev + 1) % STAGES.length);
+    }, 6000);
+    return () => clearTimeout(t);
+  }, [stageIdx, isPlaying]);
 
-    const duration = currentStepIndex === -1 ? 2400 : (currentStepIndex === 5 ? 6500 : 3500);
+  // Continuous incoming traffic animation loop (30fps)
+  useEffect(() => {
+    let lastSpawn = 0;
+    let rafId;
+    let lastTime = performance.now();
 
-    const timer = setTimeout(() => {
-      setCurrentStepIndex((prev) => {
-        if (prev >= 5) {
-          setIsPlaying(false);
-          return 5;
-        }
-        return prev + 1;
-      });
-    }, duration);
+    const tick = (now) => {
+      const dt = Math.min(50, now - lastTime);
+      lastTime = now;
 
-    return () => clearTimeout(timer);
-  }, [currentStepIndex, isPlaying]);
+      // Spawn incoming client dots
+      if (now - lastSpawn > stage.spawnRateMs) {
+        lastSpawn = now;
+        const isSession = Math.random() < 0.6;
+        const id = nextId.current++;
+        setParticles((prev) => [
+          ...prev.slice(-26),
+          {
+            id,
+            kind: isSession ? 'session' : 'members',
+            x: 20,
+            y: isSession ? 115 + (Math.random() * 24 - 12) : 230 + (Math.random() * 24 - 12),
+            phase: 'incoming', // incoming -> slot -> done
+            slotIdx: Math.floor(Math.random() * stage.maxSlotsUsed),
+            bornAt: now
+          }
+        ]);
+      }
 
-  const handlePlayPause = () => {
-    if (currentStepIndex >= 5) {
-      setCurrentStepIndex(-1);
-      setIsPlaying(true);
-    } else {
-      setIsPlaying(!isPlaying);
-    }
-  };
+      // Advance particles
+      setParticles((prev) =>
+        prev
+          .map((p) => {
+            if (p.phase === 'incoming') {
+              const speed = stage.id === 'overhaul' ? 0.34 : 0.24;
+              const nx = p.x + speed * dt;
+              if (nx >= 310) {
+                return { ...p, x: 310, phase: 'in_slot', slotEnteredAt: now };
+              }
+              return { ...p, x: nx };
+            }
+            if (p.phase === 'in_slot') {
+              if (now - p.slotEnteredAt >= stage.slotHoldMs) {
+                return { ...p, phase: 'done' };
+              }
+              return p;
+            }
+            return p;
+          })
+          .filter((p) => p.phase !== 'done')
+      );
 
-  const handleRestart = () => {
-    setCurrentStepIndex(-1);
-    setIsPlaying(true);
-  };
+      rafId = requestAnimationFrame(tick);
+    };
 
-  const handlePrevStep = () => {
-    setIsPlaying(false);
-    setCurrentStepIndex((prev) => Math.max(-1, prev - 1));
-  };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [stage]);
 
-  const handleNextStep = () => {
-    setIsPlaying(false);
-    setCurrentStepIndex((prev) => Math.min(5, prev + 1));
-  };
+  // Derive occupied slots from active particles
+  useEffect(() => {
+    const slotMap = new Array(10).fill(null);
+    particles.forEach((p) => {
+      if (p.phase === 'in_slot') {
+        slotMap[p.slotIdx] = p.kind;
+      }
+    });
+    setActiveSlots(slotMap);
+  }, [particles]);
 
-  const handleSelectStep = (index) => {
-    setIsPlaying(false);
-    setCurrentStepIndex(index);
-  };
-
-  const isSupervisorStep = currentStepIndex === -1;
-  const isOutroStep = currentStepIndex === 5;
-  const activeStepIndex = Math.max(0, Math.min(4, currentStepIndex));
-  const currentStep = authStepsData[activeStepIndex];
+  const waitingDots = particles.filter((p) => p.phase === 'incoming' && p.x > 215).slice(0, stage.queueDepth);
 
   return (
-    <div className="agentic-auto-canvas">
-      {/* Header Block */}
-      <div className="canvas-header-block">
-        <div className="badge-pill">
-          <span className="dot" />
-          <span>COMMERCEIQ SDE II • AUTH-PLATFORM PERFORMANCE OVERHAUL</span>
-        </div>
-        <h2 className="main-headline">Stateless Signed JWT &amp; Outage-Resilient Auth</h2>
-        <p className="sub-headline">
-          Auto-playing execution visualizer • Click any step to inspect or simulate an external IdP outage
-        </p>
-      </div>
-
-      {/* Controls Bar */}
-      <div className="pipeline-controls-bar">
-        <div className="playback-buttons">
-          <button className="ctrl-btn play-btn" onClick={handlePlayPause} title={isPlaying ? 'Pause' : 'Play'}>
-            {isPlaying ? <FiPause /> : <FiPlay />}
-            <span>{isPlaying ? 'Pause' : (isOutroStep ? 'Replay' : 'Play')}</span>
-          </button>
-          <button className="ctrl-btn" onClick={handleRestart} title="Restart">
-            <FiRotateCcw />
-          </button>
-          <div className="nav-step-group">
-            <button className="ctrl-btn icon-only" onClick={handlePrevStep} disabled={currentStepIndex <= -1}>
-              <FiChevronLeft />
-            </button>
-            <button className="ctrl-btn icon-only" onClick={handleNextStep} disabled={currentStepIndex >= 5}>
-              <FiChevronRight />
-            </button>
+    <div className="auth-sim-container">
+      <div className="auth-sim-card">
+        {/* Top Scrubber Bar */}
+        <div className="sim-topbar">
+          <div className="topbar-left">
+            <span className="stage-time">{stage.timeLabel}</span>
+            <span className="stage-counter">{stage.counter}</span>
+            <span className="stage-headline">{stage.headline}</span>
           </div>
-          <button
-            className="ctrl-btn"
-            onClick={() => setSimulateOutage((prev) => !prev)}
-            style={
-              simulateOutage
-                ? { borderColor: 'rgba(245, 158, 11, 0.7)', color: '#fbbf24', background: 'rgba(245, 158, 11, 0.14)' }
-                : {}
-            }
-            title="Toggle external IdP outage simulation"
-          >
-            <FiAlertTriangle />
-            <span>{simulateOutage ? 'IdP Outage: ON (0% Logouts)' : 'Simulate IdP Outage'}</span>
-          </button>
-        </div>
 
-        {/* Step Selector Pills */}
-        <div className="step-pills-row">
-          <button
-            className={`step-pill ${currentStepIndex === -1 ? 'active' : ''}`}
-            onClick={() => handleSelectStep(-1)}
-          >
-            Gateway
-          </button>
-          {authStepsData.map((st, idx) => (
-            <button
-              key={st.id}
-              className={`step-pill ${currentStepIndex === idx ? 'active' : (currentStepIndex > idx ? 'completed' : '')}`}
-              onClick={() => handleSelectStep(idx)}
-            >
-              {st.step} {st.name.split(' ')[0]}
-            </button>
-          ))}
-          <button
-            className={`step-pill outro-pill ${currentStepIndex === 5 ? 'active' : ''}`}
-            onClick={() => handleSelectStep(5)}
-          >
-            Impact Summary
-          </button>
-        </div>
-      </div>
-
-      {/* Stage Viewport */}
-      <div className="architecture-stage">
-        <AnimatePresence mode="wait">
-          {!isOutroStep ? (
-            <motion.div
-              key="main-stage"
-              className="main-execution-view"
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              transition={{ duration: 0.3 }}
-            >
-              {/* Supervisor / Gateway Node */}
-              <AnimatePresence>
-                {isSupervisorStep && (
-                  <motion.div
-                    className="mother-supervisor-node"
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ duration: 0.4 }}
-                  >
-                    <div className="node-glow-ring" />
-                    <div className="mother-content">
-                      <IoShieldCheckmarkOutline className="mother-icon" />
-                      <div className="mother-info">
-                        <span className="m-label">
-                          {simulateOutage ? 'IdP OFFLINE • FALLBACK ACTIVE' : 'API GATEWAY • AUTH ORCHESTRATOR'}
-                        </span>
-                        <span className="m-title">
-                          {simulateOutage
-                            ? 'Cached JWKS + Retryable 503s ➔ 0% User Logouts'
-                            : 'Signed JWT Claims + PG Cache ➔ 2.4 ms p50'}
-                        </span>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {/* Step Pipeline Nodes */}
-              <motion.div
-                className="subagents-bare-pipeline"
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, delay: 0.1 }}
+          <div className="topbar-right">
+            <span className={`alert-pill ${stage.alertLevel}`}>{stage.alertText}</span>
+            <div className="scrubber-controls">
+              <button
+                className="scrub-btn"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setStageIdx((prev) => Math.max(0, prev - 1));
+                }}
+                disabled={stageIdx === 0}
+                title="Previous stage"
               >
-                {authStepsData.map((stepItem, idx) => {
-                  const isActive = currentStepIndex === idx;
-                  const isDone = currentStepIndex > idx;
+                <FiChevronLeft />
+              </button>
+              <button
+                className="scrub-btn"
+                onClick={() => setIsPlaying((p) => !p)}
+                title={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isPlaying ? <FiPause /> : <FiPlay />}
+                <span>{isPlaying ? 'Pause' : 'Play'}</span>
+              </button>
+              <button
+                className="scrub-btn"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setStageIdx((prev) => Math.min(STAGES.length - 1, prev + 1));
+                }}
+                disabled={stageIdx === STAGES.length - 1}
+                title="Next stage"
+              >
+                <FiChevronRight />
+              </button>
+            </div>
+          </div>
+        </div>
 
-                  return (
-                    <div
-                      key={stepItem.id}
-                      className={`agent-bare-node ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
-                      onClick={() => handleSelectStep(idx)}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <div className="icon-fill-box">
-                        {isActive && (
-                          <motion.div
-                            className="icon-fill-layer"
-                            initial={{ height: '0%' }}
-                            animate={{ height: '100%' }}
-                            transition={{ duration: 3.2, ease: 'linear' }}
-                          />
-                        )}
-                        <div className="icon-symbol">
-                          {isDone ? <IoCheckmarkCircle className="check-icon" /> : stepItem.icon}
-                        </div>
-                      </div>
+        {/* 4 Stage Tabs */}
+        <div className="stage-tabs-strip">
+          {STAGES.map((s, idx) => {
+            const isActive = idx === stageIdx;
+            const activeClass = isActive ? (s.alertLevel === 'crit' ? 'active-crit' : 'active') : '';
+            return (
+              <button
+                key={s.id}
+                className={`stage-tab ${activeClass}`}
+                onClick={() => {
+                  setIsPlaying(false);
+                  setStageIdx(idx);
+                }}
+              >
+                <span>{s.counter} {s.timeLabel}</span>
+                <span>{s.alertText.split('•')[0]}</span>
+              </button>
+            );
+          })}
+        </div>
 
-                      <span className="agent-bare-name">{stepItem.name}</span>
-                    </div>
-                  );
-                })}
-              </motion.div>
+        {/* 3-Column Live Traffic + Node Event Loop + Downstream Stage */}
+        <div className="sim-stage-viewport">
+          <svg viewBox="0 0 920 355" className="sim-svg-canvas" aria-label="Live Auth Traffic and Event Loop Simulator">
+            {/* Column Headers */}
+            <text x="20" y="22" fill="#94a3b8" fontSize="11" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+              CLIENTS
+            </text>
+            <text x="235" y="22" fill="#94a3b8" fontSize="11" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+              NODE EVENT LOOP
+            </text>
+            <text x="495" y="22" fill="#cbd5e1" fontSize="11" fontFamily="JetBrains Mono, monospace" textAnchor="end">
+              {stage.serviceLabel}
+            </text>
+            <text x="585" y="22" fill="#94a3b8" fontSize="11" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+              DOWNSTREAM DEPENDENCIES
+            </text>
 
-              {/* Output Window */}
-              <div className="workspace-output-container">
-                <AnimatePresence mode="wait">
-                  {currentStepIndex >= 0 && currentStepIndex <= 4 && (
-                    <motion.div
-                      key={currentStep.id}
-                      className="bare-terminal-window"
-                      initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -12, scale: 0.98 }}
-                      transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                    >
-                      <div className="terminal-header">
-                        <div className="window-dots">
-                          <span className="dot red" />
-                          <span className="dot yellow" />
-                          <span className="dot green" />
-                        </div>
-                        <span className="terminal-title">
-                          {currentStep.name} ➔ {currentStep.graphic.title}
-                        </span>
-                        <span className="terminal-status-tag">
-                          {simulateOutage
-                            ? 'IdP OUTAGE ACTIVE • 0% LOGOUTS'
-                            : (currentStepIndex === 4 ? 'PRODUCTION VERIFIED' : 'EXECUTING AUTH PIPELINE')}
-                        </span>
-                      </div>
+            {/* Left Client Labels */}
+            <text x="20" y="92" fill="#818cf8" fontSize="13" fontWeight="700">
+              Session Checks
+            </text>
+            <text x="20" y="109" fill="#64748b" fontSize="10" fontFamily="JetBrains Mono, monospace">
+              {stage.useIdpForSession ? 'Opaque token' : 'Signed JWT'}
+            </text>
 
-                      <div className="terminal-content">
-                        <p className="agent-action-desc">{currentStep.desc}</p>
+            <text x="20" y="207" fill="#34d399" fontSize="13" fontWeight="700">
+              User-Details API
+            </text>
+            <text x="20" y="224" fill="#64748b" fontSize="10" fontFamily="JetBrains Mono, monospace">
+              {stage.useIdpForMembers ? '150 members' : 'Cached roster'}
+            </text>
 
-                        {currentStep.graphic.type === 'code' && (
-                          <div className="code-snippet-box">
-                            <pre><code>{currentStep.graphic.code}</code></pre>
-                          </div>
-                        )}
+            {/* Middle Service Box */}
+            <rect
+              x="220"
+              y="34"
+              width="290"
+              height="308"
+              rx="12"
+              fill="rgba(15, 23, 42, 0.72)"
+              stroke="rgba(148, 163, 184, 0.22)"
+              strokeWidth="1.2"
+            />
+            <text x="242" y="55" fill="#64748b" fontSize="10" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+              WAITING ({stage.queueDepth})
+            </text>
+            <text x="335" y="55" fill="#64748b" fontSize="10" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+              WORKER SLOTS (10)
+            </text>
 
-                        {currentStep.graphic.type === 'reasoning' && (
-                          <div className="matrix-results-box">
-                            {currentStep.graphic.metrics.map((m, i) => (
-                              <div key={i} className="matrix-item">
-                                <span className="lbl">{m.label}:</span>
-                                <span className="val">{m.val}</span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+            {/* Waiting queue visual dots */}
+            {waitingDots.map((d, i) => (
+              <circle
+                key={`wait-${d.id}`}
+                cx={248 + (i % 3) * 16}
+                cy={82 + Math.floor(i / 3) * 20}
+                r="5"
+                fill={d.kind === 'session' ? '#818cf8' : '#34d399'}
+                opacity="0.85"
+              />
+            ))}
 
-                        {currentStep.graphic.type === 'eval' && (
-                          <div className="eval-results-box">
-                            {currentStep.graphic.tests.map((t, i) => (
-                              <div key={i} className="eval-row">
-                                <IoCheckmarkCircle className="eval-icon" />
-                                <span className="t-title">{t.name}</span>
-                                <span className="t-status">{t.detail}</span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+            {/* 10 Worker Slots + Downstream Bezier Lines */}
+            {Array.from({ length: 10 }).map((_, idx) => {
+              const y = SLOT_Y_START + idx * SLOT_STEP;
+              const occupant = activeSlots[idx];
+              const isSession = occupant === 'session';
+              const strokeCol = isSession ? '#818cf8' : occupant ? '#34d399' : 'rgba(148, 163, 184, 0.22)';
+              const slotCenterY = y + 10;
 
-                        {currentStep.graphic.type === 'pr' && (
-                          <div className="pr-dispatched-box">
-                            <div className="pr-impact-highlight">{currentStep.graphic.impact}</div>
-                            <div className="pr-badge-status">{currentStep.graphic.status}</div>
-                          </div>
-                        )}
-                      </div>
-                    </motion.div>
+              // Target Y on right column: IdP top box (y=90) vs PG bottom box (y=260)
+              const goesToIdp = occupant && (isSession ? stage.useIdpForSession : stage.useIdpForMembers);
+              const goesToPg = occupant && !isSession && !stage.useIdpForMembers;
+
+              return (
+                <g key={idx}>
+                  <rect
+                    x="335"
+                    y={y}
+                    width="88"
+                    height="20"
+                    rx="6"
+                    fill={occupant ? (isSession ? 'rgba(129, 140, 248, 0.16)' : 'rgba(52, 211, 153, 0.16)') : 'rgba(255,255,255,0.02)'}
+                    stroke={strokeCol}
+                    strokeWidth={occupant ? '1.6' : '1'}
+                  />
+                  {occupant && (
+                    <circle
+                      cx="350"
+                      cy={slotCenterY}
+                      r="5.5"
+                      fill={isSession ? '#818cf8' : '#34d399'}
+                    />
                   )}
-                </AnimatePresence>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="outro-stage"
-              className="outro-impact-view"
-              initial={{ opacity: 0, scale: 0.94, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: -20 }}
-              transition={{ duration: 0.4 }}
-            >
-              <div className="outro-impact-card">
-                <IoCheckmarkCircle className="success-badge-icon" />
-                <span className="outro-eyebrow">AUTH-PLATFORM OVERHAUL VERIFIED IN PRODUCTION</span>
-                <h3 className="outro-heading">93× Faster Session Validation &amp; 0% Outage Logouts</h3>
-                <p className="outro-summary">
-                  Moved user claims into signed JWTs, eliminated the per-member IdP fan-out via Kafka-synced PostgreSQL caching, and added retryable 503 outage resilience.
-                </p>
+                  {occupant && (
+                    <text x="364" y={slotCenterY + 3.5} fill="#e2e8f0" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                      {stage.id === 'overhaul' ? (isSession ? '2.4ms' : '0.62s') : (isSession ? '224ms' : '19.1s')}
+                    </text>
+                  )}
 
-                <div className="metrics-tri-grid">
-                  <div className="metric-box">
-                    <span className="metric-value">224ms ➔ 2.4ms</span>
-                    <span className="metric-label">Session Check p50</span>
-                  </div>
-                  <div className="metric-box">
-                    <span className="metric-value">19.1s ➔ 0.62s</span>
-                    <span className="metric-label">User Details p95</span>
-                  </div>
-                  <div className="metric-box">
-                    <span className="metric-value">100% ➔ 0%</span>
-                    <span className="metric-label">Outage-Driven Logouts</span>
-                  </div>
-                </div>
+                  {/* Bezier connection to External IdP */}
+                  {goesToIdp && (
+                    <path
+                      d={`M 423 ${slotCenterY} C 500 ${slotCenterY}, 515 95, 585 95`}
+                      fill="none"
+                      stroke={stage.alertLevel === 'crit' ? '#ef4444' : strokeCol}
+                      strokeWidth="1.6"
+                      opacity="0.75"
+                    />
+                  )}
 
-                <div className="outro-action-row" style={{ gap: '0.85rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <button className="replay-outro-btn" onClick={handleRestart}>
-                    <FiRotateCcw />
-                    <span>Replay Auth Animation</span>
-                  </button>
-                  <a
-                    href="https://medium.com/@banerjeeaviroop01/how-we-slashed-auth-latency-by-99-224ms-2-4ms-and-saved-1m-api-calls-a-day-186e93d1e84f"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="replay-outro-btn"
-                    style={{ textDecoration: 'none' }}
-                  >
-                    <span>Read Full Medium Deep-Dive</span>
-                    <FiExternalLink />
-                  </a>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                  {/* Bezier connection to Postgres Cache */}
+                  {goesToPg && (
+                    <path
+                      d={`M 423 ${slotCenterY} C 500 ${slotCenterY}, 515 262, 585 262`}
+                      fill="none"
+                      stroke="#34d399"
+                      strokeWidth="1.7"
+                      opacity="0.85"
+                    />
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Flying Incoming Client Particles */}
+            {particles
+              .filter((p) => p.phase === 'incoming')
+              .map((p) => (
+                <circle
+                  key={p.id}
+                  cx={p.x}
+                  cy={p.y}
+                  r="5.5"
+                  fill={p.kind === 'session' ? '#818cf8' : '#34d399'}
+                />
+              ))}
+
+            {/* Right Top Box: External IdP */}
+            <rect
+              x="585"
+              y="34"
+              width="315"
+              height="112"
+              rx="12"
+              fill="rgba(15, 23, 42, 0.8)"
+              stroke={stage.idpColor}
+              strokeOpacity="0.45"
+              strokeWidth="1.4"
+            />
+            <text x="603" y="57" fill="#94a3b8" fontSize="10" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+              EXTERNAL IDENTITY PROVIDER (IdP)
+            </text>
+            <text x="603" y="83" fill={stage.idpColor} fontSize="13.5" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+              {stage.idpStatus}
+            </text>
+            <text x="603" y="106" fill="#94a3b8" fontSize="11">
+              {stage.useIdpForSession
+                ? 'Serving sync /introspect + 150-call fan-out'
+                : 'Bypassed on hot path • 1M+ calls/day saved'}
+            </text>
+            <text x="603" y="128" fill="#64748b" fontSize="10" fontFamily="JetBrains Mono, monospace">
+              {stage.id === 'overhaul' ? 'Rate-limit 429s: 0  |  Outage logouts: 0%' : 'Auth bottleneck on every request'}
+            </text>
+
+            {/* Right Bottom Box: PostgreSQL Table */}
+            <rect
+              x="585"
+              y="164"
+              width="315"
+              height="178"
+              rx="12"
+              fill="rgba(15, 23, 42, 0.8)"
+              stroke="rgba(148, 163, 184, 0.25)"
+              strokeWidth="1.2"
+            />
+            <text x="603" y="186" fill="#94a3b8" fontSize="10" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+              POSTGRESQL • {stage.pgStatus}
+            </text>
+
+            {/* Database table rows grid (matching reference style) */}
+            {Array.from({ length: 7 }).map((_, rowIdx) => {
+              const rowY = 198 + rowIdx * 18;
+              const isLit = stage.pgHighlightRows.includes(rowIdx);
+              return (
+                <g key={rowIdx}>
+                  <rect
+                    x="603"
+                    y={rowY}
+                    width="279"
+                    height="14"
+                    rx="3"
+                    fill={
+                      isLit
+                        ? stage.id === 'overhaul'
+                          ? 'rgba(16, 185, 129, 0.22)'
+                          : 'rgba(129, 140, 248, 0.16)'
+                        : 'rgba(255, 255, 255, 0.03)'
+                    }
+                  />
+                  {[0, 1, 2, 3].map((colIdx) => (
+                    <rect
+                      key={colIdx}
+                      x={611 + colIdx * 66}
+                      y={rowY + 4}
+                      width={colIdx === 0 ? 38 : 48}
+                      height="5"
+                      rx="2"
+                      fill={isLit ? '#94a3b8' : '#334155'}
+                    />
+                  ))}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        {/* Node Event Loop Time Breakdown */}
+        <div className="event-loop-breakdown">
+          <div className="breakdown-header">
+            <span className="b-title">{stage.breakdownTitle}</span>
+            <span className={`b-total ${stage.breakdownGood ? 'good' : 'bad'}`}>{stage.breakdownTotal}</span>
+          </div>
+          <div className="stacked-bar">
+            {stage.segments.map((seg, i) => (
+              <div
+                key={i}
+                className="bar-seg"
+                style={{ width: `${seg.pct}%`, backgroundColor: seg.color }}
+                title={seg.label}
+              />
+            ))}
+          </div>
+          <div className="legend-row">
+            {stage.segments.map((seg, i) => (
+              <span key={i} className="legend-item">
+                <span className="swatch" style={{ backgroundColor: seg.color }} />
+                <span>{seg.label}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Bottom Narrative Caption */}
+        <div className="sim-caption-footer">
+          <p className="caption-text">{stage.caption}</p>
+          <a
+            href="https://medium.com/@banerjeeaviroop01/how-we-slashed-auth-latency-by-99-224ms-2-4ms-and-saved-1m-api-calls-a-day-186e93d1e84f"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="medium-cta"
+          >
+            <span>Read Full Deep-Dive</span>
+            <FiExternalLink />
+          </a>
+        </div>
       </div>
     </div>
   );
